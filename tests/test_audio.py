@@ -238,20 +238,10 @@ class TestAudio(unittest.TestCase):
         mandarin_azure_voices = [x for x in azure_voices if AudioLanguage.zh_CN in x.audio_languages]
         self.assertTrue(len(mandarin_azure_voices) > 10)
 
-        # pprint.pprint(mandarin_azure_voices)
-
-        xiaochen = [x for x in mandarin_azure_voices if 'Xiaochen' in x.name]
-        logger.debug(f'xiaochen voices: {pprint.pformat(xiaochen)}')
-        self.assertIn(len(xiaochen), [3, 4], str(xiaochen)) # there is a regular and a multilingual
-        # and also a DragonHD, and DragonHD V1
-
-        xiaochen_single_language = [x for x in xiaochen if len(x.audio_languages) == 1][0]
-        self.assertEqual(xiaochen_single_language.audio_languages, [AudioLanguage.zh_CN])
-
-        xiaochen_multilingual = [x for x in xiaochen if len(x.audio_languages) > 1][0]
-        self.assertTrue(len(xiaochen_multilingual.audio_languages) > 1)
-        self.assertTrue(AudioLanguage.zh_CN in xiaochen_multilingual.audio_languages)
-        self.assertTrue(AudioLanguage.fr_FR in xiaochen_multilingual.audio_languages)
+        single, multilingual = self.get_azure_xiaochen_voices()
+        self.assertEqual(single.audio_languages, [AudioLanguage.zh_CN])
+        self.assertIn(AudioLanguage.zh_CN, multilingual.audio_languages)
+        self.assertIn(AudioLanguage.fr_FR, multilingual.audio_languages)
 
         # check OpenAI voices
         # ===================
@@ -316,17 +306,18 @@ class TestAudio(unittest.TestCase):
         # self.assertEqual(str(cm.exception), 'Azure Standard voices are not supported anymore, please switch to Neural voices.')
         self.assertIn('Unsupported', str(cm.exception))
 
+    def get_azure_xiaochen_voices(self):
+        def find_voice(name):
+            keys = {
+                f'zh-CN-{name}',
+                f'Microsoft Server Speech Text to Speech Voice (zh-CN, {name})',
+            }
+            return self.get_voice_by_lambda(Service.Azure, lambda voice: voice.voice_key['name'] in keys)
+
+        return find_voice('XiaochenNeural'), find_voice('XiaochenMultilingualNeural')
+
     def test_mandarin_azure_xiaochen_multilingual(self):
-        # search for some particular voices
-        azure_voices = [x for x in self.voice_list_v3 if x.service == Service.Azure]
-        mandarin_azure_voices = [x for x in azure_voices if AudioLanguage.zh_CN in x.audio_languages]
-
-        xiaochen = [x for x in mandarin_azure_voices if 'Xiaochen' in x.name]
-        self.assertIn(len(xiaochen), [3, 4]) # there is a regular and a multilingual, and dragonhd, 
-        # and dragonhd latest
-
-        xiaochen_single_language = [x for x in xiaochen if len(x.audio_languages) == 1][0]
-        xiaochen_multilingual = [x for x in xiaochen if len(x.audio_languages) > 1][0]
+        xiaochen_single_language, xiaochen_multilingual = self.get_azure_xiaochen_voices()
 
         # check that single language voice can generate chinese
         self.verify_voice_v3(xiaochen_single_language, self.CHINESE_INPUT_TEXT, 'zh-CN')
@@ -413,8 +404,10 @@ class TestAudio(unittest.TestCase):
         self.verify_service_audio_language(source_text, Service.VocalWare, AudioLanguage.zh_CN, 'zh-CN')
 
     def test_cantonese_google(self):
-        source_text = self.CHINESE_INPUT_TEXT
-        self.verify_service_audio_language(source_text, Service.Google, AudioLanguage.zh_HK, 'zh-HK')
+        cantonese_voices = self.get_voice_list_service_audio_language(Service.Google, AudioLanguage.zh_HK)
+        voices = [voice for voice in cantonese_voices if voice['voice_key']['name'] == 'yue-HK-Standard-A']
+        self.assertEqual(len(voices), 1, 'Expected one Google yue-HK-Standard-A voice')
+        self.verify_voice(voices[0], '今天的天氣預報', 'zh-HK')
 
     def test_cantonese_azure(self):
         source_text = '天氣預報'

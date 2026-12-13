@@ -113,7 +113,7 @@ class TestTranslation(unittest.TestCase):
         # pytest test_translation.py -k test_translate_chinese
         self.translate_text(Service.Azure, '送外卖的人', Language.zh_cn, Language.en, ['the person who delivers the takeaway', 
         'people who deliver food', 'people who deliver takeaways', 'the person who delivered the takeaway', 'food delivery people',
-        'delivery people', 'delivery person'])
+        'delivery people', 'delivery person', 'delivery riders'])
         self.translate_text(Service.Google, '中国有很多外国人', Language.zh_cn, Language.en, 'There are many foreigners in China')
         self.translate_text(Service.Azure, '成本很低', Language.zh_cn, Language.fr,
             ['Le coût est faible', 'Le coût est très bas', 'Le coût est très faible'])

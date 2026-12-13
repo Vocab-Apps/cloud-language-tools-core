@@ -1,9 +1,6 @@
-import json
 import requests
 import tempfile
 import logging
-import time
-import os
 
 from pydub import AudioSegment
 
@@ -12,13 +9,36 @@ import cloudlanguagetools.constants
 import cloudlanguagetools.options
 import cloudlanguagetools.languages
 import cloudlanguagetools.ttsvoice
-import cloudlanguagetools.translationlanguage
-import cloudlanguagetools.transliterationlanguage
 import cloudlanguagetools.errors
 from cloudlanguagetools.options import AudioFormat
 
+logger = logging.getLogger(__name__)
+
+# documentation: https://marketplace.fptcloud.com/en/models/fpt-tts-pro
+FPTAI_TTS_URL = 'https://mkp-api.fptcloud.com/v1/audio/speech'
+FPTAI_TTS_MODEL = 'FPT.TTS-pro'
+
+# public (unauthenticated) marketplace API behind the model page. default_config.voices holds
+# the model's voice list, see get_marketplace_voice_options()
+FPTAI_MARKETPLACE_MODEL_URL = 'https://marketplace-api.fptcloud.com/api/v2/portal/models/fpt-tts-pro'
 
 FPTAI_VOICE_SPEED_DEFAULT = 1.0
+FPTAI_VOICE_SPEED_MIN = 0.25
+FPTAI_VOICE_SPEED_MAX = 4.0
+
+# region labels used by the marketplace voice list -> region shown in the voice name
+FPTAI_REGIONS = {
+    'North': 'miền Bắc',
+    'South': 'miền Nam',
+}
+
+
+def get_marketplace_voice_options():
+    """Voice list published by the FPT marketplace for FPT.TTS-pro, as a list of
+    {'label': 'Viet Khoa · North · Male', 'value': 'fci_vietkhoa'}."""
+    response = requests.get(FPTAI_MARKETPLACE_MODEL_URL, timeout=cloudlanguagetools.constants.RequestTimeout)
+    response.raise_for_status()
+    return response.json()['data']['default_config']['voices']['options']
 
 
 class FptAiVoice(cloudlanguagetools.ttsvoice.TtsVoice):
@@ -43,18 +63,18 @@ class FptAiVoice(cloudlanguagetools.ttsvoice.TtsVoice):
         return {
             'speed' : {
                 'type': 'number',
-                'min': 0.5,
-                'max': 2.0,
+                'min': FPTAI_VOICE_SPEED_MIN,
+                'max': FPTAI_VOICE_SPEED_MAX,
                 'default': FPTAI_VOICE_SPEED_DEFAULT
             },
             cloudlanguagetools.options.AUDIO_FORMAT_PARAMETER: {
                 'type': cloudlanguagetools.options.ParameterType.list.name,
                 'values': [
-                    cloudlanguagetools.options.AudioFormat.mp3.name,
-                    cloudlanguagetools.options.AudioFormat.wav.name,
-                    cloudlanguagetools.options.AudioFormat.ogg_opus.name
+                    AudioFormat.mp3.name,
+                    AudioFormat.wav.name,
+                    AudioFormat.ogg_opus.name
                 ],
-                'default': cloudlanguagetools.options.AudioFormat.mp3.name
+                'default': AudioFormat.mp3.name
             }
         }
 
@@ -69,104 +89,69 @@ class FptAiService(cloudlanguagetools.service.Service):
     def get_translation(self, text, from_language_key, to_language_key):
         raise cloudlanguagetools.errors.RequestError('not supported')
 
-
     def get_tts_audio(self, text, voice_key, options):
-        # Get the requested audio format from options
-        audio_format = options.get('audio_format', 'mp3')
-        
-        # Create temporary WAV file to store the initial response
-        wav_temp_file = tempfile.NamedTemporaryFile(prefix='cloudlanguagetools_fptai_', suffix='.wav', delete=False)
-        wav_temp_filename = wav_temp_file.name
+        audio_format_name = options.get(cloudlanguagetools.options.AUDIO_FORMAT_PARAMETER, AudioFormat.mp3.name)
+        # formats not offered in get_options() fall back to mp3
+        audio_format = {
+            AudioFormat.wav.name: AudioFormat.wav,
+            AudioFormat.ogg_opus.name: AudioFormat.ogg_opus,
+        }.get(audio_format_name, AudioFormat.mp3)
 
-        api_url = "https://mkp-api.fptcloud.com/v1/audio/speech"
-        
+        # mp3 and wav are returned as requested, ogg_opus is transcoded locally from wav
+        response_format = 'mp3' if audio_format == AudioFormat.mp3 else 'wav'
+
+        data = {
+            'model': FPTAI_TTS_MODEL,
+            'input': text,
+            'voice': voice_key['voice_id'],
+            'response_format': response_format,
+        }
+        speed = options.get('speed', FPTAI_VOICE_SPEED_DEFAULT)
+        if speed != FPTAI_VOICE_SPEED_DEFAULT:
+            data['speed'] = speed
+
         headers = {
             'Authorization': f'Bearer {self.api_key}',
             'Content-Type': 'application/json'
         }
-        
-        # documentation: https://marketplace.fptcloud.com/en/ai-product/FPT.AI/FPT.AI-VITs
-        data = {
-            'model': 'FPT.AI-VITs',
-            'input': text,
-            'voice': voice_key['voice_id']
-        }
-        
-        speed = options.get('speed', FPTAI_VOICE_SPEED_DEFAULT)
-        if speed != FPTAI_VOICE_SPEED_DEFAULT:
-            data['speed'] = speed
-            
-        response = requests.post(api_url, headers=headers, json=data, 
+
+        response = requests.post(FPTAI_TTS_URL, headers=headers, json=data,
             timeout=cloudlanguagetools.constants.RequestTimeout)
 
-        if response.status_code == 200:
-            # The API returns WAV audio directly
-            with open(wav_temp_filename, 'wb') as audio:
-                audio.write(response.content)
-            
-            # If WAV format is requested, return as-is
-            if audio_format == 'wav':
-                output_temp_file = tempfile.NamedTemporaryFile(prefix='cloudlanguagetools_fptai_', suffix='.wav')
-                with open(wav_temp_filename, 'rb') as src:
-                    output_temp_file.write(src.read())
-                output_temp_file.seek(0)
-                os.unlink(wav_temp_filename)
-                return output_temp_file
-            
-            # For other formats, convert using pydub
-            audio_segment = AudioSegment.from_wav(wav_temp_filename)
-            
-            if audio_format == 'ogg_opus':
-                # Convert to OGG Opus
-                output_temp_file = tempfile.NamedTemporaryFile(prefix='cloudlanguagetools_fptai_', suffix='.ogg', delete=False)
-                audio_segment.export(output_temp_file.name, format="ogg", codec="libopus")
-                suffix = '.ogg'
-            else:  # Default to MP3
-                # Convert to MP3
-                output_temp_file = tempfile.NamedTemporaryFile(prefix='cloudlanguagetools_fptai_', suffix='.mp3', delete=False)
-                audio_segment.export(output_temp_file.name, format="mp3")
-                suffix = '.mp3'
-            
-            # Clean up the intermediate WAV file
-            os.unlink(wav_temp_filename)
-            
-            # Reopen as NamedTemporaryFile for compatibility with existing code
-            final_temp_file = tempfile.NamedTemporaryFile(prefix='cloudlanguagetools_fptai_', suffix=suffix)
-            with open(output_temp_file.name, 'rb') as src:
-                final_temp_file.write(src.read())
-            final_temp_file.seek(0)
-            
-            # Clean up the intermediate output file
-            os.unlink(output_temp_file.name)
-            
-            return final_temp_file
+        if response.status_code != 200:
+            error_message = f'could not retrieve FPT.AI audio: {response.status_code} {response.content}'
+            raise cloudlanguagetools.errors.RequestError(error_message)
 
-        error_message = f'could not retrieve FPT.AI audio: {response.content}'
-        raise cloudlanguagetools.errors.RequestError(error_message)
+        if audio_format == AudioFormat.ogg_opus:
+            with tempfile.NamedTemporaryFile(prefix='cloudlanguagetools_fptai_', suffix='.wav') as wav_temp_file:
+                wav_temp_file.write(response.content)
+                wav_temp_file.flush()
+                audio_segment = AudioSegment.from_wav(wav_temp_file.name)
+            output_temp_file = tempfile.NamedTemporaryFile(prefix='cloudlanguagetools_fptai_', suffix='.ogg')
+            audio_segment.export(output_temp_file.name, format='ogg', codec='libopus')
+            return output_temp_file
 
+        output_temp_file = tempfile.NamedTemporaryFile(prefix='cloudlanguagetools_fptai_', suffix=f'.{response_format}')
+        output_temp_file.write(response.content)
+        output_temp_file.flush()
+        return output_temp_file
 
     def get_tts_voice_list(self):
-        # returns list of TtSVoice
+        # matches the marketplace voice list for FPT.TTS-pro, see get_marketplace_voice_options()
+        # and tests/test_fptai.py, which fails when that list changes
+        vi_VN = cloudlanguagetools.languages.AudioLanguage.vi_VN
+        Male = cloudlanguagetools.constants.Gender.Male
+        Female = cloudlanguagetools.constants.Gender.Female
         return [
-            # North voices
-            FptAiVoice(cloudlanguagetools.languages.AudioLanguage.vi_VN, 'std_leminh', 'Le Minh', cloudlanguagetools.constants.Gender.Male, 'miền Bắc'),
-            FptAiVoice(cloudlanguagetools.languages.AudioLanguage.vi_VN, 'std_banmai', 'Ban Mai', cloudlanguagetools.constants.Gender.Female, 'miền Bắc'),
-            FptAiVoice(cloudlanguagetools.languages.AudioLanguage.vi_VN, 'std_thuminh', 'Thu Minh', cloudlanguagetools.constants.Gender.Female, 'miền Bắc'),
-            FptAiVoice(cloudlanguagetools.languages.AudioLanguage.vi_VN, 'std_huyphong', 'Huy Phong', cloudlanguagetools.constants.Gender.Male, 'miền Bắc'),
-            FptAiVoice(cloudlanguagetools.languages.AudioLanguage.vi_VN, 'std_minhquan', 'Minh Quan', cloudlanguagetools.constants.Gender.Male, 'miền Bắc'),
-            # South voices
-            FptAiVoice(cloudlanguagetools.languages.AudioLanguage.vi_VN, 'std_kimngan', 'Kim Ngan', cloudlanguagetools.constants.Gender.Female, 'miền Nam'),
-            FptAiVoice(cloudlanguagetools.languages.AudioLanguage.vi_VN, 'std_hatieumai', 'Ha Tieu Mai', cloudlanguagetools.constants.Gender.Female, 'miền Nam'),
-            FptAiVoice(cloudlanguagetools.languages.AudioLanguage.vi_VN, 'std_giahuy', 'Gia Huy', cloudlanguagetools.constants.Gender.Male, 'miền Nam'),
-            # Center voice
-            FptAiVoice(cloudlanguagetools.languages.AudioLanguage.vi_VN, 'std_ngoclam', 'Ngoc Lam', cloudlanguagetools.constants.Gender.Female, 'miền Trung'),
+            FptAiVoice(vi_VN, 'fci_vietkhoa', 'Viet Khoa', Male, FPTAI_REGIONS['North']),
+            FptAiVoice(vi_VN, 'fci_xuantoan', 'Xuan Toan', Male, FPTAI_REGIONS['South']),
+            FptAiVoice(vi_VN, 'fci_phuongan', 'Phuong An', Female, FPTAI_REGIONS['South']),
+            FptAiVoice(vi_VN, 'std_banmai', 'Ban Mai', Female, FPTAI_REGIONS['North']),
+            FptAiVoice(vi_VN, 'std_quanganh', 'Quang Anh', Male, FPTAI_REGIONS['North']),
         ]
 
     def get_translation_language_list(self):
-        result = []
-        return result
+        return []
 
     def get_transliteration_language_list(self):
-        result = []
-        return result
-   
+        return []

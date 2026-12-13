@@ -66,6 +66,13 @@ def elevenlabs_unmapped_languages():
             print('   ', f)
 
 
+def fptai_voices():
+    """Print the FPT.TTS-pro voice list published by the FPT marketplace (public API, no key)."""
+    import cloudlanguagetools.fptai
+    for option in cloudlanguagetools.fptai.get_marketplace_voice_options():
+        print(option['value'], '|', option['label'])
+
+
 if __name__ == '__main__':
     logging.basicConfig(level=logging.DEBUG, format='%(asctime)s %(name)s %(levelname)s %(message)s')
     function_name = sys.argv[1]

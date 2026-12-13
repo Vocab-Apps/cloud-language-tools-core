@@ -839,7 +839,7 @@ class TestAudio(unittest.TestCase):
         source_text = 'xin chào bạn của tôi'
 
         voice_key = {
-            "voice_id": "std_leminh"
+            "voice_id": "fci_vietkhoa"
         }
 
         options = {'speed': 0.5}

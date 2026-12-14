@@ -134,6 +134,9 @@ class FptAiService(cloudlanguagetools.service.Service):
         output_temp_file = tempfile.NamedTemporaryFile(prefix='cloudlanguagetools_fptai_', suffix=f'.{response_format}')
         output_temp_file.write(response.content)
         output_temp_file.flush()
+        # callers stream the returned file object (e.g. Django's FileResponse), so it has to be
+        # positioned at the start, otherwise they read 0 bytes
+        output_temp_file.seek(0)
         return output_temp_file
 
     def get_tts_voice_list(self):

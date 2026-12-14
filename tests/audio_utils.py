@@ -11,11 +11,25 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 import cloudlanguagetools.options
 import cloudlanguagetools.constants
 
+def assert_file_object_readable(audio_temp_file):
+    """Callers stream the file object returned by get_tts_audio (Django's FileResponse in vocabai),
+    they don't reopen it by name. Reading the object must return the whole file, which fails when
+    a service writes through the object and leaves it positioned at the end."""
+    with open(audio_temp_file.name, 'rb') as f:
+        file_content = f.read()
+    assert len(file_content) > 0, f'{audio_temp_file.name} is empty'
+    object_content = audio_temp_file.read()
+    audio_temp_file.seek(0)
+    assert object_content == file_content, \
+        f'reading the returned file object gave {len(object_content)} bytes, the file has {len(file_content)} (not positioned at the start?)'
+
 def speech_to_text(manager, audio_temp_file, language, audio_format=cloudlanguagetools.options.AudioFormat.mp3):
+    assert_file_object_readable(audio_temp_file)
     result = manager.services[cloudlanguagetools.constants.Service.Azure].speech_to_text(audio_temp_file.name, audio_format, language=language)
     return result
 
 def convert_to_wav(audio_temp_file, audio_format) -> tempfile.NamedTemporaryFile:
+    assert_file_object_readable(audio_temp_file)
     if audio_format in [cloudlanguagetools.options.AudioFormat.mp3, cloudlanguagetools.options.AudioFormat.mp3_hq]:
         sound = pydub.AudioSegment.from_mp3(audio_temp_file.name)
     elif audio_format == cloudlanguagetools.options.AudioFormat.ogg_opus:

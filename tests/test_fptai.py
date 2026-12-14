@@ -115,6 +115,22 @@ class TestFptAiTts(unittest.TestCase):
         self.assertEqual(mock_post.call_args.kwargs['json']['response_format'], 'mp3')
         self.assertTrue(audio_temp_file.name.endswith('.mp3'))
 
+    def test_returned_file_is_readable(self):
+        # callers stream the returned file object (Django's FileResponse in vocabai), so reading
+        # it must return the audio, not 0 bytes because it's positioned at the end
+        # pytest tests/test_fptai.py -k test_returned_file_is_readable
+        for options, content in [
+            ({}, build_mp3_bytes()),
+            ({'format': 'wav'}, build_wav_bytes()),
+            ({'format': 'ogg_opus'}, build_wav_bytes()),
+        ]:
+            with self.subTest(options=options):
+                audio_temp_file, _ = self.get_tts_audio(options, build_response(200, content))
+                data = audio_temp_file.read()
+                self.assertGreater(len(data), 0)
+                with open(audio_temp_file.name, 'rb') as f:
+                    self.assertEqual(data, f.read())
+
     def test_error_response(self):
         response = build_response(403, b'{"description":"Model \'FPT.TTS-pro\' is not allowed for this API key."}')
         with patch('cloudlanguagetools.fptai.requests.post', return_value=response):

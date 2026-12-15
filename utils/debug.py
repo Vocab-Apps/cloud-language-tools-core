@@ -73,6 +73,21 @@ def fptai_voices():
         print(option['value'], '|', option['label'])
 
 
+def fptai_response_formats(formats='mp3,wav,opus,ogg,ogg_opus,aac,flac,pcm'):
+    """Probe which response_format values the FPT.TTS-pro endpoint accepts, print status, content-type and magic bytes."""
+    import requests
+    import cloudlanguagetools.fptai
+    manager = get_manager()
+    service = manager.services[cloudlanguagetools.constants.Service.FptAi.name]
+    headers = {'Authorization': f'Bearer {service.api_key}', 'Content-Type': 'application/json'}
+    for response_format in formats.split(','):
+        data = {'model': cloudlanguagetools.fptai.FPTAI_TTS_MODEL, 'input': 'xin chào', 'voice': 'fci_vietkhoa',
+            'response_format': response_format}
+        response = requests.post(cloudlanguagetools.fptai.FPTAI_TTS_URL, headers=headers, json=data, timeout=60)
+        body = response.content[:200] if response.status_code != 200 else response.content[:16]
+        print(response_format, '|', response.status_code, '|', response.headers.get('content-type'), '|', len(response.content), '|', body)
+
+
 if __name__ == '__main__':
     logging.basicConfig(level=logging.DEBUG, format='%(asctime)s %(name)s %(levelname)s %(message)s')
     function_name = sys.argv[1]

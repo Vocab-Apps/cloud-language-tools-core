@@ -2,8 +2,6 @@ import requests
 import tempfile
 import logging
 
-from pydub import AudioSegment
-
 import cloudlanguagetools.service
 import cloudlanguagetools.constants
 import cloudlanguagetools.options
@@ -94,14 +92,13 @@ class FptAiService(cloudlanguagetools.service.Service):
 
     def get_tts_audio(self, text, voice_key, options):
         audio_format_name = options.get(cloudlanguagetools.options.AUDIO_FORMAT_PARAMETER, AudioFormat.mp3.name)
-        # formats not offered in get_options() fall back to mp3
-        audio_format = {
-            AudioFormat.wav.name: AudioFormat.wav,
-            AudioFormat.ogg_opus.name: AudioFormat.ogg_opus,
-        }.get(audio_format_name, AudioFormat.mp3)
-
-        # mp3 and wav are returned as requested, ogg_opus is transcoded locally from wav
-        response_format = 'mp3' if audio_format == AudioFormat.mp3 else 'wav'
+        # formats not offered in get_options() fall back to mp3.
+        # all formats are produced natively by the API: 'opus' returns Ogg Opus (audio/ogg).
+        # the API also accepts 'flac' and rejects 'ogg', 'aac' and 'pcm' with a 422.
+        response_format, suffix = {
+            AudioFormat.wav.name: ('wav', 'wav'),
+            AudioFormat.ogg_opus.name: ('opus', 'ogg'),
+        }.get(audio_format_name, ('mp3', 'mp3'))
 
         data = {
             'model': FPTAI_TTS_MODEL,
@@ -125,16 +122,7 @@ class FptAiService(cloudlanguagetools.service.Service):
             error_message = f'could not retrieve FPT.AI audio: {response.status_code} {response.content}'
             raise cloudlanguagetools.errors.RequestError(error_message)
 
-        if audio_format == AudioFormat.ogg_opus:
-            with tempfile.NamedTemporaryFile(prefix='cloudlanguagetools_fptai_', suffix='.wav') as wav_temp_file:
-                wav_temp_file.write(response.content)
-                wav_temp_file.flush()
-                audio_segment = AudioSegment.from_wav(wav_temp_file.name)
-            output_temp_file = tempfile.NamedTemporaryFile(prefix='cloudlanguagetools_fptai_', suffix='.ogg')
-            audio_segment.export(output_temp_file.name, format='ogg', codec='libopus')
-            return output_temp_file
-
-        output_temp_file = tempfile.NamedTemporaryFile(prefix='cloudlanguagetools_fptai_', suffix=f'.{response_format}')
+        output_temp_file = tempfile.NamedTemporaryFile(prefix='cloudlanguagetools_fptai_', suffix=f'.{suffix}')
         output_temp_file.write(response.content)
         output_temp_file.flush()
         # callers stream the returned file object (e.g. Django's FileResponse), so it has to be

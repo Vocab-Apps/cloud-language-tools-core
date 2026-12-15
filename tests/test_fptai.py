@@ -33,6 +33,12 @@ def build_mp3_bytes():
     return buffer.getvalue()
 
 
+def build_ogg_opus_bytes():
+    buffer = io.BytesIO()
+    pydub.AudioSegment.from_wav(io.BytesIO(build_wav_bytes())).export(buffer, format='ogg', codec='libopus')
+    return buffer.getvalue()
+
+
 def build_response(status_code, content):
     response = MagicMock()
     response.status_code = status_code
@@ -105,8 +111,9 @@ class TestFptAiTts(unittest.TestCase):
         self.assertIn('WAVE', magic.from_file(audio_temp_file.name))
 
     def test_request_ogg_opus(self):
-        audio_temp_file, mock_post = self.get_tts_audio({'format': 'ogg_opus'}, build_response(200, build_wav_bytes()))
-        self.assertEqual(mock_post.call_args.kwargs['json']['response_format'], 'wav')
+        # FPT returns Ogg Opus natively for response_format 'opus', no local transcoding
+        audio_temp_file, mock_post = self.get_tts_audio({'format': 'ogg_opus'}, build_response(200, build_ogg_opus_bytes()))
+        self.assertEqual(mock_post.call_args.kwargs['json']['response_format'], 'opus')
         self.assertTrue(audio_temp_file.name.endswith('.ogg'))
         self.assertIn('Opus', magic.from_file(audio_temp_file.name))
 
@@ -122,7 +129,7 @@ class TestFptAiTts(unittest.TestCase):
         for options, content in [
             ({}, build_mp3_bytes()),
             ({'format': 'wav'}, build_wav_bytes()),
-            ({'format': 'ogg_opus'}, build_wav_bytes()),
+            ({'format': 'ogg_opus'}, build_ogg_opus_bytes()),
         ]:
             with self.subTest(options=options):
                 audio_temp_file, _ = self.get_tts_audio(options, build_response(200, content))

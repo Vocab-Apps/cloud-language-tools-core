@@ -849,6 +849,19 @@ class TestAudio(unittest.TestCase):
         audio_text = audio_utils.speech_to_text(self.manager, audio_temp_file, 'vi-VN')
         self.assertEqual(audio_utils.sanitize_recognized_text(source_text), audio_utils.sanitize_recognized_text(audio_text))
 
+    def test_fptai_format_ogg_opus(self):
+        # FPT returns Ogg Opus natively (response_format 'opus')
+        # pytest tests/test_audio.py -k test_fptai_format_ogg_opus
+        service = 'FptAi'
+        source_text = 'xin chào bạn của tôi'
+        voice_key = {'voice_id': 'fci_vietkhoa'}
+        options = {cloudlanguagetools.options.AUDIO_FORMAT_PARAMETER: cloudlanguagetools.options.AudioFormat.ogg_opus.name}
+        audio_temp_file = self.manager.get_tts_audio(source_text, service, voice_key, options)
+        self.assertTrue(audio_utils.is_ogg_opus_format(audio_temp_file.name))
+        audio_text = audio_utils.speech_to_text(self.manager, audio_temp_file, 'vi-VN',
+            audio_format=cloudlanguagetools.options.AudioFormat.ogg_opus)
+        self.assertEqual(audio_utils.sanitize_recognized_text(source_text), audio_utils.sanitize_recognized_text(audio_text))
+
     def test_fptai_speed_range(self):
         # the API must accept the speed range advertised in the voice options (it rejects > 2.0
         # even though the marketplace docs say 4.0)

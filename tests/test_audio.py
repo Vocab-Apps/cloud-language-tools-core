@@ -14,6 +14,7 @@ import pprint
 import functools
 import tempfile
 import backoff
+import pydub
 
 import audio_utils
 
@@ -847,6 +848,17 @@ class TestAudio(unittest.TestCase):
         audio_temp_file = self.manager.get_tts_audio(source_text, service, voice_key, options)
         audio_text = audio_utils.speech_to_text(self.manager, audio_temp_file, 'vi-VN')
         self.assertEqual(audio_utils.sanitize_recognized_text(source_text), audio_utils.sanitize_recognized_text(audio_text))
+
+    def test_fptai_speed_range(self):
+        # the API must accept the speed range advertised in the voice options (it rejects > 2.0
+        # even though the marketplace docs say 4.0)
+        service = 'FptAi'
+        voice_key = {'voice_id': 'fci_vietkhoa'}
+        speed_option = self.manager.services[service].get_tts_voice_list()[0].get_options()['speed']
+        for speed in [speed_option['min'], speed_option['max']]:
+            audio_temp_file = self.manager.get_tts_audio('xin chào bạn của tôi', service, voice_key, {'speed': speed})
+            audio = pydub.AudioSegment.from_mp3(audio_temp_file.name)
+            self.assertGreater(len(audio), 0)
 
     def test_elevenlabs_english(self):
         source_text = 'This is the best restaurant in town.'

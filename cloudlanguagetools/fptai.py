@@ -22,9 +22,12 @@ FPTAI_TTS_MODEL = 'FPT.TTS-pro'
 # the model's voice list, see get_marketplace_voice_options()
 FPTAI_MARKETPLACE_MODEL_URL = 'https://marketplace-api.fptcloud.com/api/v2/portal/models/fpt-tts-pro'
 
+# the marketplace docs say 0.25-4.0 (the OpenAI range), but the API rejects anything above 2.0
+# with "Invalid speed value. Must be float number between 0.5 and 2.0". It still accepts
+# 0.25-0.5 today, but we stick to the range the API's own error message promises.
 FPTAI_VOICE_SPEED_DEFAULT = 1.0
-FPTAI_VOICE_SPEED_MIN = 0.25
-FPTAI_VOICE_SPEED_MAX = 4.0
+FPTAI_VOICE_SPEED_MIN = 0.5
+FPTAI_VOICE_SPEED_MAX = 2.0
 
 # region labels used by the marketplace voice list -> region shown in the voice name
 FPTAI_REGIONS = {

@@ -78,6 +78,16 @@ VOICE_OPTIONS = {
             }
 }
 
+MODELS_WITHOUT_SPEED = {'eleven_v3', 'eleven_v4', 'eleven_v4_turbo'}
+VOICE_OPTIONS_WITHOUT_SPEED = {name: option for name, option in VOICE_OPTIONS.items() if name != 'speed'}
+
+
+def get_voice_options(model_id):
+    if model_id in MODELS_WITHOUT_SPEED:
+        return VOICE_OPTIONS_WITHOUT_SPEED
+    return VOICE_OPTIONS
+
+
 class ElevenLabsVoice(cloudlanguagetools.ttsvoice.TtsVoice):
     def __init__(self, voice_data, language: cloudlanguagetools.languages.AudioLanguage, model_id, model_short_name):
         # pprint.pprint(voice_data)
@@ -101,7 +111,7 @@ class ElevenLabsVoice(cloudlanguagetools.ttsvoice.TtsVoice):
         return f'{self.name} ({self.model_short_name})'
 
     def get_options(self):
-        return VOICE_OPTIONS
+        return get_voice_options(self.model_id)
 
 class ElevenLabsService(cloudlanguagetools.service.Service):
     def __init__(self):
@@ -297,7 +307,7 @@ class ElevenLabsService(cloudlanguagetools.service.Service):
                             'voice_id': voice_data['voice_id'],
                             'model_id': model_id,
                         },
-                        options=VOICE_OPTIONS,
+                        options=get_voice_options(model_id),
                         service=cloudlanguagetools.constants.Service.ElevenLabs,
                         gender=GENDER_MAP.get(voice_data['labels']['gender'], cloudlanguagetools.constants.Gender.Male),
                         audio_languages=audio_language_enum_list,
